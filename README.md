@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/enricofranke/posthog-k8s/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/enricofranke/posthog-k8s/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/enricofranke/posthog-k8s/releases"><img alt="Release" src="https://img.shields.io/github/v/release/enricofranke/posthog-k8s?label=chart"></a>
-  <img alt="Upstream" src="https://img.shields.io/badge/PostHog-95129769-1d4aff">
+  <img alt="Upstream" src="https://img.shields.io/badge/PostHog-91bf421c-1d4aff">
   <img alt="Kubernetes" src="https://img.shields.io/badge/Kubernetes-%E2%89%A51.30-326ce5">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
 </p>

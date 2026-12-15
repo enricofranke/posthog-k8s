@@ -1,16 +1,16 @@
-ref: 951297698f4a80ed6960c6c6086918093680158b
+ref: 91bf421c3992a75773e7b2a5194978f76b57fa22
 inputs:
-  .env.services: 444b1e108fe93c538d85e061229ebf973baca4a0937d7cd865a2e86a3f0fa711
+  .env.services: f26b4ee9e54989f1b941f6fea7b2a0f15c7092eb227589e6fa69943d6a304d32
   bin/docker-server: e854e8819c4a9807a105ae40545aee4160d1ca1f93f5c572227066ecb1205c30
-  docker-compose.base.yml: cf024d7a3eee254caaa979c3477a58dc7821cc3e2092d3a4455f247df53c9312
-  docker-compose.hobby.yml: 7522236610b54d0807da42069971a589df115a7be16a940bfb5cee12cfbe43c0
+  docker-compose.base.yml: d47a120da89154d2d3394f19979732d9ead118e4327b6b6242b4acfb51edf9f1
+  docker-compose.hobby.yml: 59e9f40cb5bfe76a084b74f9709bdd279476391032589640b4db7d79a80f6ec9
   docker/clickhouse/config.d/default.xml: 729f9bdf0c5e490d211f51c27195b75813a68ab5a1ff0aa8e047a0550a714844
   docker/clickhouse/config.xml: 34686c4305101c3e757d75a448de524e179f4bdd1cf2de54920443be38e8bde6
   docker/clickhouse/docker-entrypoint-initdb.d/autoresearch-row-policies.sql: c7ecc4d8a5b1868af4ba685dc665472a9c2d3a701a65de356e9f21d55bc4d9e4
   docker/clickhouse/docker-entrypoint-initdb.d/init-db.sh: 86cc5bffdaf0673d50059c7fe99f1277d1d284fbc77845aef8cb14c963c61f5e
   docker/clickhouse/user_defined_function.xml: ffaa0a72ee27c444a958e6e82be2458139974a355679e8357ff1a76dac019ab8
   docker/clickhouse/users.xml: 0dd45b4c7271f1cf08d03a4352d9822a06fd59d9effcdb51d55b43c33cc1245a
-  docker/kafka/topics.txt: 5ffd220be844e11dbf700d3a82b8d35ddff4dd041bc75152cd4328c1281f21c6
+  docker/kafka/topics.txt: 80f62b4af7bed183fc9d00bc74be383974b785bcf4c5d3dea98bdef4f45a072a
   docker/livestream/configs-hobby.yml: bf867c5214cb266b72546cdf6c358b31efcae51ca2d5bd230c95944ee8f02d3c
   docker/postgres-init-scripts/create-agent-runtime-queue-db.sh: 549783748eb51f1ecd105520a8b2fa1ec0db4494c15efd499f55636e0f159b6f
   docker/postgres-init-scripts/create-behavioral-cohorts-db.sh: 96cc767813f0286f751c4392776b7e54ee2b3b743749cabfa3f4afe7e0ae4696

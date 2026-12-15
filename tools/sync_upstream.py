@@ -412,20 +412,87 @@ def resolve_digest(repository: str, tag: str) -> str | None:
 # ----------------------------------------------------------------------------- caddy routes
 
 
+_CADDY_HEREDOC = re.compile(r"<<([A-Za-z_]+)[ \t]*\n")
+
+
+def _caddy_block(text: str, start: int) -> str:
+    """Body of the block whose `{` is text[start], up to the matching `}`. Braces in quoted or
+    backquoted tokens and in heredocs (<<CEL ... CEL) do not count, and placeholders such as
+    {$VAR} are balanced, so CEL expressions and placeholder paths stay inside the block."""
+    depth, i = 0, start
+    while i < len(text):
+        c = text[i]
+        if c in "\"`":
+            end = text.find(c, i + 1)
+            if end < 0:
+                raise SyncError("caddy: unterminated quoted token")
+            i = end + 1
+            continue
+        heredoc = _CADDY_HEREDOC.match(text, i)
+        if heredoc:
+            end = re.compile(rf"^[ \t]*{heredoc.group(1)}[ \t]*$", re.M).search(text, heredoc.end())
+            if not end:
+                raise SyncError(f"caddy: heredoc {heredoc.group(1)} not closed")
+            i = end.end()
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1 : i]
+        i += 1
+    raise SyncError("caddy: unbalanced braces")
+
+
+def _caddy_matcher(body: str) -> tuple[list[str], list[str]]:
+    """Paths of a named matcher, and the directives it has besides `path` (method, not, header,
+    expression, ...), which the router cannot render."""
+    paths: list[str] = []
+    conditions: list[str] = []
+    heredoc_end = None
+    for line in body.splitlines():
+        words = line.split()
+        if heredoc_end:
+            if words == [heredoc_end]:
+                heredoc_end = None
+            continue
+        if not words or words[0].startswith("#"):
+            continue
+        if words[-1].startswith("<<"):
+            heredoc_end = words[-1][2:]
+        if words[0] == "path":
+            paths += words[1:]
+        elif words[0] not in conditions:
+            conditions.append(words[0])
+    return paths, conditions
+
+
 def parse_caddy_routes(caddyfile: str) -> list[dict]:
-    """Extract named path matchers and their reverse_proxy targets from upstream's Caddyfile."""
-    matchers: dict[str, list[str]] = {}
-    for m in re.finditer(r"@([\w-]+)\s*\{([^}]*)\}", caddyfile):
-        paths = re.findall(r"^\s*path\s+(\S+)", m.group(2), flags=re.M)
-        if paths:
-            matchers[m.group(1)] = paths
+    """Extract named matchers and what their handle does (a reverse_proxy target, or a fixed
+    `respond <status>`) from upstream's Caddyfile."""
+    matchers: dict[str, tuple[list[str], list[str]]] = {}
+    handles: list[tuple[str, str]] = []
+    for m in re.finditer(r"(handle\s+)?@([\w-]+)\s*\{", caddyfile):
+        body = _caddy_block(caddyfile, m.end() - 1)
+        if m.group(1):
+            handles.append((m.group(2), body))
+        else:
+            matchers[m.group(2)] = _caddy_matcher(body)
     routes = []
-    for m in re.finditer(r"handle\s+@([\w-]+)\s*\{(.*?)\n\s*\}", caddyfile, flags=re.S):
-        name, body = m.group(1), m.group(2)
+    for name, body in handles:
+        paths, conditions = matchers.get(name, ([], []))
+        route: dict = {"name": name, "paths": paths}
         target = re.search(r"reverse_proxy\s+([\w.-]+):(\d+)", body)
-        if not target:
-            raise SyncError(f"caddy handle @{name} without reverse_proxy")
-        route = {"name": name, "paths": matchers.get(name, []), "service": target.group(1), "port": int(target.group(2))}
+        respond = re.search(r"^\s*respond\s+(\d{3})\s*$", body, flags=re.M)
+        if target:
+            route["service"], route["port"] = target.group(1), int(target.group(2))
+        elif respond:
+            route["respond"] = int(respond.group(1))
+        else:
+            raise SyncError(f"caddy handle @{name} neither proxies nor responds with a status")
+        if conditions:
+            route["conditions"] = conditions
         strip = re.search(r"uri\s+strip_prefix\s+(\S+)", body)
         if strip:
             route["stripPrefix"] = strip.group(1)
@@ -551,10 +618,23 @@ def build(rules: dict, source: Source, want_digests: bool) -> tuple[dict, dict[s
     # Router routes from upstream's Caddyfile (embedded as env in the proxy service).
     routes = parse_caddy_routes(services["proxy"]["environment"]["CADDYFILE"])
     for r in routes:
-        if r["service"] in rules["excluded"] and not r.get("fallback"):
+        if r.get("fallback"):
+            continue
+        if "respond" in r:
+            if r["name"] in rules.get("excluded_routes", {}):
+                r["excluded"] = True
+            else:
+                rw.problems.append(
+                    f"caddy handle @{r['name']} answers {r['respond']} without a service: add it to rules.yaml"
+                    " excluded_routes, or teach the router to render it"
+                )
+        elif r["service"] in rules["excluded"]:
             r["excluded"] = True
         elif r["service"] not in out_services and r["service"] not in ("web",):
             r["optional"] = True  # e.g. capture-ai: defined in base, not in hobby
+        if not r.get("excluded") and (r.get("conditions") or any("{" in p for p in r["paths"])):
+            what = ", ".join(r.get("conditions", [])) or "a placeholder in a path"
+            rw.problems.append(f"caddy matcher @{r['name']} needs more than plain paths ({what}): the router renders path matchers only")
 
     # Images of chart-native services (not in compose), then digests for reproducibility.
     for key, img in (rules.get("extra_images") or {}).items():

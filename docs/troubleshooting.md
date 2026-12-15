@@ -143,6 +143,18 @@ that step). A generator test keeps it in sync with upstream.
 `cymbal-resolution` logs for `NoSuchBucket`; the bundled SeaweedFS waits for the bucket before
 reporting ready, external S3 must have it created.
 
+## Bundled SeaweedFS volume fills up with session replays
+
+PostHog writes each recording under `session_recordings/<retention period>/` and leaves the
+deletion to S3 lifecycle rules, which SeaweedFS lacks: replays are never deleted. Set
+`objectStorage.bundled.replayExpiry: true` together with `objectStorage.bundled.volumeSizeLimitMB`
+(1024 suits a few GB of replays a day). Replays written before stay until deleted by hand.
+`volume.list` shows which volumes carry a TTL:
+
+```bash
+kubectl -n posthog exec sts/posthog-seaweedfs -- sh -c 'echo volume.list | weed shell -master=127.0.0.1:9333'
+```
+
 ## Where to look
 
 ```bash

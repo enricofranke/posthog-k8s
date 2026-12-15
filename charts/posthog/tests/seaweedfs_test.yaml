@@ -1,0 +1,82 @@
+suite: seaweedfs
+templates:
+  - seaweedfs.yaml
+tests:
+  - it: keeps SeaweedFS's volume size and sets no TTL by default
+    documentSelector:
+      path: kind
+      value: StatefulSet
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: volumeSizeLimitMB
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: fs\.configure
+
+  - it: passes volumeSizeLimitMB to the master
+    set:
+      objectStorage.bundled.volumeSizeLimitMB: 1024
+    documentSelector:
+      path: kind
+      value: StatefulSet
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: -master\.volumePreallocate=false -master\.volumeSizeLimitMB=1024 -ip=127\.0\.0\.1
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: fs\.configure
+
+  - it: puts a TTL on every retention prefix PostHog writes replays under
+    set:
+      objectStorage.bundled.replayExpiry: true
+      objectStorage.bundled.volumeSizeLimitMB: 1024
+    documentSelector:
+      path: kind
+      value: StatefulSet
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "for rule in 30d:30d 90d:90d 6m:6M 1y:1y 5y:5y; do"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: prefix="/buckets/posthog/session_recordings/\$\{rule%%:\*\}/"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: fs\.configure -locationPrefix=\$prefix -ttl=\$\{rule#\*:\} -apply
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: grep -qF "\\"\$prefix\\"" \|\| \{ echo "could not set the TTL of \$prefix" >&2; exit 1; \}
+
+  - it: expires replays in the session replay bucket when it has its own
+    set:
+      objectStorage.bundled.replayExpiry: true
+      objectStorage.bundled.volumeSizeLimitMB: 1024
+      sessionReplay.storage.bucket: replays
+    documentSelector:
+      path: kind
+      value: StatefulSet
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: prefix="/buckets/replays/session_recordings/
+
+  - it: fails without volumeSizeLimitMB, which the TTL volumes need to expire
+    set:
+      objectStorage.bundled.replayExpiry: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "replayExpiry needs objectStorage.bundled.volumeSizeLimitMB"
+
+  - it: fails when replays go to another store
+    set:
+      objectStorage.bundled.replayExpiry: true
+      objectStorage.bundled.volumeSizeLimitMB: 1024
+      sessionReplay.storage.endpoint: https://s3.example.com
+      sessionReplay.storage.bucket: replays
+      sessionReplay.storage.accessKeyId: key
+      sessionReplay.storage.secretAccessKey: secret
+    asserts:
+      - failedTemplate:
+          errorPattern: "session replays go to sessionReplay.storage.endpoint"

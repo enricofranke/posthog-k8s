@@ -32,7 +32,7 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: ^chrislusf/seaweedfs:4\.29@sha256:[0-9a-f]{64}$
+          pattern: ^chrislusf/seaweedfs:4\.54@sha256:[0-9a-f]{64}$
 
   - it: follows the tags with images.pinDigests off
     template: postgresql.yaml

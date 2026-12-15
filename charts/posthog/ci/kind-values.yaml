@@ -64,6 +64,8 @@ objectStorage:
   bundled:
     persistence:
       size: 2Gi
+    replayExpiry: true
+    volumeSizeLimitMB: 1024
 
 services:
   web:

@@ -4,6 +4,19 @@ All notable changes to the chart. The format follows [Keep a Changelog](https://
 versions follow [SemVer](https://semver.org/). `appVersion` is the upstream PostHog commit the
 chart data was generated from.
 
+## [Unreleased]
+
+### Added
+- `objectStorage.bundled.replayExpiry`: session replays in the bundled SeaweedFS are deleted when
+  the project's recording retention says so. PostHog writes each recording under
+  `session_recordings/<period>/` and leaves the deletion to S3 lifecycle rules, which SeaweedFS
+  lacks, so replays were kept forever and filled the volume. The SeaweedFS pod now puts a filer TTL
+  on each of PostHog's prefixes (30d, 90d, 6m, 1y, 5y) at start, and exits if one of them does not
+  take. It applies to blobs written from then on; older ones stay until deleted by hand.
+- `objectStorage.bundled.volumeSizeLimitMB` (`-master.volumeSizeLimitMB`), which `replayExpiry`
+  requires: SeaweedFS frees a TTL volume only once its last write has expired, and at the default
+  30000 MB a volume keeps taking replays for months.
+
 ## [0.4.0] - 2026-12-03
 
 ### Changed

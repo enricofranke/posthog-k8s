@@ -109,9 +109,20 @@ jobs (personhog-etcd-init, cyclotron-node-migrate). Hooks map to Argo CD PostSyn
        name carries a hash of the rendered spec (image, env, script, resources): any change makes a
        new Job, the same spec keeps the finished one and a sync re-applies it unchanged. */}}
 {{- $spec := "" }}
+{{- /* ClickHouse repairs that bin/migrate cannot do on an upgraded install; see each script. */}}
+{{- $steps := list }}
 {{- if .Values.migrations.sessionsV3Reset }}
-{{- /* Installs from before 2026-10-28 carry an empty raw_sessions_v3 in the old shape; see the script. */}}
-{{- $script := printf "python - <<'PY'\n%s\nPY\nexec ./bin/migrate" (.Files.Get "files/migrate/sessions_v3_reset.py" | trim) }}
+{{- $steps = append $steps "sessions_v3_reset.py" }}
+{{- end }}
+{{- if .Values.migrations.queryLogArchiveLogComment }}
+{{- $steps = append $steps "query_log_archive_log_comment.py" }}
+{{- end }}
+{{- if $steps }}
+{{- $script := "" }}
+{{- range $steps }}
+{{- $script = printf "%spython - <<'PY'\n%s\nPY\n" $script ($.Files.Get (printf "files/migrate/%s" .) | trim) }}
+{{- end }}
+{{- $script = printf "%sexec ./bin/migrate" $script }}
 {{- $spec = include "posthog.jobSpec" (list . "migrate" $migrate (list "/bin/sh" "-ec") (list $script)) }}
 {{- else }}
 {{- $spec = include "posthog.jobSpec" (list . "migrate" $migrate (list "./bin/migrate") (list)) }}

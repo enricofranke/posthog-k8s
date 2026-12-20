@@ -239,6 +239,17 @@ objectStorage:
     resources:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {memory: 1Gi}
+    # -- Delete session replays when the project's recording retention says so. PostHog writes each
+    # recording under session_recordings/<period>/ (30d, 90d, 6m, 1y, 5y) and relies on S3 lifecycle
+    # rules to delete it, which SeaweedFS lacks: this puts a SeaweedFS TTL on each of those prefixes.
+    # Applies to blobs written from then on. Needs volumeSizeLimitMB.
+    replayExpiry: false
+    # -- Volume size (MB) at which the master stops writing to a volume; empty keeps SeaweedFS's 30000.
+    # SeaweedFS frees a TTL volume whole, once its last write has expired: at the default size a volume
+    # keeps taking replays for months and replayExpiry frees nothing. 1024 seals one every few days at
+    # 2 GB of replays a day. The server holds at most 1000 volumes (-volume.max), so this also caps
+    # its capacity (1024: about 1 TB).
+    volumeSizeLimitMB: ""
 
 # Session replay blob storage. Defaults to objectStorage; set for a separate bucket/credentials.
 # With objectStorage.auth `serviceAccount` it uses the ServiceAccount too, unless keys are set here.

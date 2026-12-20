@@ -4,6 +4,14 @@
 {{- $name := include "posthog.serviceName" (list . "seaweedfs") }}
 {{- $buckets := list $os.bucket }}
 {{- with .Values.sessionReplay.storage.bucket }}{{ if ne . $os.bucket }}{{ $buckets = append $buckets . }}{{ end }}{{ end }}
+{{- if $os.bundled.replayExpiry }}
+{{- if .Values.sessionReplay.storage.endpoint }}
+{{- fail "objectStorage.bundled.replayExpiry: session replays go to sessionReplay.storage.endpoint, not to the bundled SeaweedFS; expire them with that store's lifecycle rules" }}
+{{- end }}
+{{- if lt (int $os.bundled.volumeSizeLimitMB) 1 }}
+{{- fail "objectStorage.bundled.replayExpiry needs objectStorage.bundled.volumeSizeLimitMB (e.g. 1024): SeaweedFS frees a TTL volume only once its last write has expired, and a volume of the default size keeps taking writes for months" }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -46,7 +54,7 @@ spec:
               # Only the S3 gateway listens on the pod network: the master, volume server and filer
               # have no authentication on their HTTP and gRPC ports (upstream binds them to loopback
               # too). The Iceberg and Lance catalogs are off, as upstream: PostHog uses neither.
-              /usr/bin/weed server -s3 -s3.port=8333 -master.port=9333 -dir=/data -volume.max=1000 -master.volumePreallocate=false -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.ip.bind=0.0.0.0 -s3.port.iceberg=0 -s3.port.lance=0 &
+              /usr/bin/weed server -s3 -s3.port=8333 -master.port=9333 -dir=/data -volume.max=1000 -master.volumePreallocate=false {{- with $os.bundled.volumeSizeLimitMB }} -master.volumeSizeLimitMB={{ int . }}{{ end }} -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.ip.bind=0.0.0.0 -s3.port.iceberg=0 -s3.port.lance=0 &
               WEED_PID=$!
               # weed shell exits 0 even when the filer is not up yet, so verify the buckets exist
               # (mirrors upstream's readiness loop) before reporting ready.
@@ -57,6 +65,18 @@ spec:
                 sleep 3
               done
               echo "buckets ready:"; echo "s3.bucket.list" | /usr/bin/weed shell -master=127.0.0.1:9333 2>/dev/null
+              {{- if $os.bundled.replayExpiry }}
+              # PostHog writes each recording under session_recordings/<retention period>/ and expects S3
+              # lifecycle rules to delete it; SeaweedFS has none, so a filer TTL on each prefix does it for
+              # blobs written from now on. SeaweedFS reads `m` as minutes: PostHog's 6m is 6M here.
+              for rule in 30d:30d 90d:90d 6m:6M 1y:1y 5y:5y; do
+                prefix="/buckets/{{ .Values.sessionReplay.storage.bucket | default $os.bucket }}/session_recordings/${rule%%:*}/"
+                echo "fs.configure -locationPrefix=$prefix -ttl=${rule#*:} -apply" | /usr/bin/weed shell -master=127.0.0.1:9333 >/dev/null 2>&1
+                # weed shell exits 0 on errors as well: check that the rule is in the filer configuration.
+                echo "fs.configure" | /usr/bin/weed shell -master=127.0.0.1:9333 2>/dev/null | grep -qF "\"$prefix\"" || { echo "could not set the TTL of $prefix" >&2; exit 1; }
+              done
+              echo "replay TTLs set"
+              {{- end }}
               touch /tmp/ready
               wait $WEED_PID
           ports:

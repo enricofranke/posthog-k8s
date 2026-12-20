@@ -43,7 +43,10 @@ spec:
           command: ["/bin/sh", "-ec"]
           args:
             - |
-              /usr/bin/weed server -s3 -s3.port=8333 -master.port=9333 -dir=/data -volume.max=1000 -master.volumePreallocate=false -ip=127.0.0.1 -ip.bind=0.0.0.0 &
+              # Only the S3 gateway listens on the pod network: the master, volume server and filer
+              # have no authentication on their HTTP and gRPC ports (upstream binds them to loopback
+              # too). The Iceberg and Lance catalogs are off, as upstream: PostHog uses neither.
+              /usr/bin/weed server -s3 -s3.port=8333 -master.port=9333 -dir=/data -volume.max=1000 -master.volumePreallocate=false -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.ip.bind=0.0.0.0 -s3.port.iceberg=0 -s3.port.lance=0 &
               WEED_PID=$!
               # weed shell exits 0 even when the filer is not up yet, so verify the buckets exist
               # (mirrors upstream's readiness loop) before reporting ready.
@@ -59,8 +62,6 @@ spec:
           ports:
             - name: s3
               containerPort: 8333
-            - name: master
-              containerPort: 9333
           readinessProbe:
             exec:
               command: [test, -f, /tmp/ready]

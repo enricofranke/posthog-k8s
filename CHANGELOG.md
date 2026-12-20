@@ -4,6 +4,15 @@ All notable changes to the chart. The format follows [Keep a Changelog](https://
 versions follow [SemVer](https://semver.org/). `appVersion` is the upstream PostHog commit the
 chart data was generated from.
 
+## [Unreleased]
+
+### Fixed
+- Bundled SeaweedFS: only the S3 gateway listens on the pod network. The master, volume server and
+  filer (HTTP and gRPC, none authenticated) bind to loopback, as in upstream's compose, and the
+  Iceberg and Lance catalogs are off. The image moves to 4.54: upstream pins 4.49 or later because
+  earlier releases accept identity changes over the S3 gRPC port from any client. Existing data is
+  read as is (checked 4.29 → 4.54 on the same volume).
+
 ## [0.4.0] - 2026-12-03
 
 ### Changed

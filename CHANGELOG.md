@@ -23,6 +23,16 @@ chart data was generated from.
   Iceberg and Lance catalogs are off. The image moves to 4.54: upstream pins 4.49 or later because
   earlier releases accept identity changes over the S3 gRPC port from any client. Existing data is
   read as is (checked 4.29 → 4.54 on the same volume).
+- Upgrades from an install whose ClickHouse migration `0273` built the v3 query_log archive (seen
+  on a chart 0.2.x install) stopped the migrate Job at `0378_hobby_query_log_archive_v3_one_layer`
+  with `THERE_IS_NO_COLUMN` for `log_comment`, and web crash-looped on the pending ClickHouse
+  migrations. 0378 keeps the existing `sharded_query_log_archive_v3` and
+  `writable_query_log_archive_v3` and creates a view that writes `log_comment`, which migration
+  `0391` only adds later. `migrations.queryLogArchiveLogComment` (default on) adds the column to
+  those two tables before `bin/migrate`, as 0391 does (log line `query-log-archive log_comment:`).
+  On 0.4.0, run the two `ALTER TABLE ... ADD COLUMN IF NOT EXISTS log_comment ...` statements of
+  `charts/posthog/files/migrate/query_log_archive_log_comment.py` by hand, then delete the failed
+  migrate Job so the next sync creates it again.
 
 ## [0.4.0] - 2026-12-03
 

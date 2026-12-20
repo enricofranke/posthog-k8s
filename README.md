@@ -373,6 +373,9 @@ drill, a ClickHouse backup job, bucket versioning, alerts, 2FA for admins.
 >   the `cyclotron-node-migrate` Job do it if the user may create databases. With `urlKey` alone,
 >   set `passwordKey` or map `secrets.keys.CYCLOTRON_NODE_DATABASE_URL`.
 > - 15 more pods (PersonHog, etcd, split ingestion), about 2.3 GiB more memory requests.
+> - ClickHouse migration `0378` stops with `THERE_IS_NO_COLUMN` (`log_comment`) on installs whose
+>   v3 query_log archive predates it. From the next release the migrate Job adds the column first
+>   (`migrations.queryLogArchiveLogComment`); on 0.4.0, see the [changelog](CHANGELOG.md#unreleased).
 
 > [!WARNING]
 > **0.1.x → 0.2.0** moves PostHog from `18b824b7` (2026-09-11) to `4ba4b09d` (2026-11-03). Before

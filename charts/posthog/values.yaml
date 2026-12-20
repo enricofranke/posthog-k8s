@@ -466,6 +466,11 @@ migrations:
   # records reset, so the migrations recreate them; a v3 table that holds rows stops the Job with the
   # manual steps instead.
   sessionsV3Reset: true
+  # -- Before `bin/migrate`, add `log_comment` to the v3 query_log archive tables when an earlier
+  # migration 0273 built them without it (seen on an install made with chart 0.2.x). ClickHouse
+  # migration 0378 keeps those tables and creates a view that writes the column, which 0391 only adds
+  # later, so the upgrade would stop at 0378 with THERE_IS_NO_COLUMN.
+  queryLogArchiveLogComment: true
   # -- Resources of the wait-for-migrations init container in web and the workers. It runs
   # `manage.py migrate --check`, which loads the whole migration graph; since upstream's move to
   # Django 6.1 (2026-10) that no longer fits in 1Gi.

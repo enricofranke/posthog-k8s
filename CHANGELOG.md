@@ -4,7 +4,7 @@ All notable changes to the chart. The format follows [Keep a Changelog](https://
 versions follow [SemVer](https://semver.org/). `appVersion` is the upstream PostHog commit the
 chart data was generated from.
 
-## [Unreleased]
+## [0.5.0] - Unreleased
 
 ### Added
 - `objectStorage.bundled.replayExpiry`: session replays in the bundled SeaweedFS are deleted when
@@ -16,6 +16,27 @@ chart data was generated from.
 - `objectStorage.bundled.volumeSizeLimitMB` (`-master.volumeSizeLimitMB`), which `replayExpiry`
   requires: SeaweedFS frees a TTL volume only once its last write has expired, and at the default
   30000 MB a volume keeps taking replays for months.
+
+### Changed
+- Upstream PostHog `91bf421c` (2026-12-09), was `95129769` (2026-12-03). No service is added or
+  removed; web, worker, temporal-django-worker and plugins get upstream's internal capture and
+  feature-flags URLs (`CAPTURE_INTERNAL_URL`, `CAPTURE_AI_INTERNAL_URL`,
+  `CAPTURE_REPLAY_INTERNAL_URL`, `FEATURE_FLAGS_SERVICE_URL`), pointing at the chart's Services.
+- tools/sync_upstream.py reads upstream's Caddyfile with balanced braces: upstream's object storage
+  routes now use placeholders (`/{$OBJECT_STORAGE_PUBLIC_BUCKET}/*`), CEL expressions and a
+  `respond 403` handle, which the generator stopped on (`caddy handle @objectstorage without
+  reverse_proxy`). A handle that answers with a fixed status needs an entry in the new
+  `excluded_routes` rule, and a route the router renders may only match on paths: anything else
+  is reported instead of being dropped silently. The object storage routes stay out of the router,
+  as before.
+- `SESSION_RECORDING_V2_S3_BUCKET` follows `sessionReplay.storage.bucket` (default
+  `objectStorage.bucket`) on every service: upstream now sets it as a literal `posthog`.
+- temporal-django-worker gets the session replay endpoint from upstream, and the chart adds the
+  replay keys next to it (`SESSION_RECORDING_V2_S3_ACCESS_KEY_ID`/`_SECRET_ACCESS_KEY`): without
+  them PostHog falls back to the AWS default credential chain, which is empty there.
+- `kafka-init` no longer creates `events_plugin_ingestion_async`, which upstream dropped from its
+  topic list.
+- `authProxy.image` is empty until the overlay for this PostHog commit is published, then pinned.
 
 ### Fixed
 - Bundled SeaweedFS: only the S3 gateway listens on the pod network. The master, volume server and

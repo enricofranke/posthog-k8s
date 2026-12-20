@@ -382,7 +382,7 @@ authProxy:
   # repository:<make overlay-tag>@sha256:...; empty while no image is published for this
   # appVersion, and rendering then fails with `enabled: true`. Set it to your own build
   # (`make overlay-build`) to use one; a tag without a digest follows the tag.
-  image: ghcr.io/enricofranke/posthog-k8s/posthog-web:951297698f4a80ed6960c6c6086918093680158b-8192b31b223e@sha256:e6e5f367d0b72d97d3e64099b38f321ad6349f5971c4a3b293539d4af5bcb769
+  image: ""
   # -- Header with the proxy's name for the user. Only the display name of a newly created account;
   # it never selects or changes one.
   userHeader: X-Forwarded-User

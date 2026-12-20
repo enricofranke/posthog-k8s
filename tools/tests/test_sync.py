@@ -117,6 +117,61 @@ def test_parse_caddy_routes_extracts_matchers_targets_and_fallback():
     assert names["app"]["fallback"] and names["app"]["service"] == "web"
 
 
+# Shape of upstream's object storage routes since 2026-12: placeholders, several paths on one line,
+# conditions besides path (a CEL heredoc and a backquoted expression, both with braces) and a
+# handle that only answers 403.
+CADDY_OBJECT_STORAGE = """
+    @objectstorage-object {
+        method GET HEAD PUT
+        path /{$$OBJECT_STORAGE_PUBLIC_BUCKET}/*
+        not path /{$$OBJECT_STORAGE_PUBLIC_BUCKET}/ /{$$OBJECT_STORAGE_PUBLIC_BUCKET}/session_recordings*
+        expression <<CEL
+            {query}.matches('(^|&)X-Amz-Signature=[0-9a-f]{64}(&|$$)')
+            && !{http.request.uri.path}.contains('}')
+            CEL
+    }
+    @objectstorage-post-policy {
+        method POST
+        path /{$$OBJECT_STORAGE_PUBLIC_BUCKET} /{$$OBJECT_STORAGE_PUBLIC_BUCKET}/
+        expression `{query} == ''`
+    }
+    @objectstorage {
+        path /posthog
+        path /posthog/*
+    }
+    handle @objectstorage-object {
+        reverse_proxy objectstorage:19000
+    }
+    handle @objectstorage-post-policy {
+        reverse_proxy objectstorage:19000
+    }
+    handle @objectstorage {
+        respond 403
+    }
+    handle {
+        reverse_proxy web:8000
+    }
+"""
+
+
+def test_parse_caddy_routes_reads_conditions_placeholders_and_fixed_responses():
+    names = {r["name"]: r for r in su.parse_caddy_routes(CADDY_OBJECT_STORAGE)}
+    obj = names["objectstorage-object"]
+    assert obj["paths"] == ["/{$$OBJECT_STORAGE_PUBLIC_BUCKET}/*"]
+    assert obj["conditions"] == ["method", "not", "expression"]
+    assert obj["service"] == "objectstorage" and obj["port"] == 19000
+    post = names["objectstorage-post-policy"]
+    assert post["paths"] == ["/{$$OBJECT_STORAGE_PUBLIC_BUCKET}", "/{$$OBJECT_STORAGE_PUBLIC_BUCKET}/"]
+    assert post["conditions"] == ["method", "expression"]
+    assert names["objectstorage"] == {"name": "objectstorage", "paths": ["/posthog", "/posthog/*"], "respond": 403}
+    assert names["app"]["fallback"]
+
+
+def test_parse_caddy_routes_fails_on_a_handle_that_neither_proxies_nor_responds():
+    with pytest.raises(su.SyncError, match="@x neither proxies nor responds"):
+        su.parse_caddy_routes("@x {\n path /x\n}\nhandle @x {\n redir /y\n}\nhandle {\n reverse_proxy web:8000\n}\n")
+
+
 MINI_BASE = """
 services:
   worker: &worker
@@ -204,6 +259,34 @@ def test_build_fails_loudly_on_a_new_upstream_service():
     src = FakeSource({"docker-compose.base.yml": MINI_BASE, "docker-compose.hobby.yml": hobby, ".env.services": ""})
     with pytest.raises(su.SyncError, match="brand-new-thing.*new upstream"):
         su.build(mini_rules(), src, want_digests=False)
+
+
+def with_caddy(extra: str) -> str:
+    """MINI_BASE with extra matchers and handles before the fallback handle."""
+    lines = "".join(f"        {line}\n" for line in extra.strip().splitlines())
+    return MINI_BASE.replace("        handle {\n", lines + "        handle {\n", 1)
+
+
+def build_with_caddy(extra: str) -> dict:
+    src = FakeSource({"docker-compose.base.yml": with_caddy(extra), "docker-compose.hobby.yml": MINI_HOBBY, ".env.services": ""})
+    data, _ = su.build(mini_rules(), src, want_digests=False)
+    return {r["name"]: r for r in data["routes"]}
+
+
+def test_fixed_responses_need_an_excluded_routes_rule():
+    routes = build_with_caddy("@objectstorage {\n    path /posthog/*\n}\nhandle @objectstorage {\n    respond 403\n}")
+    assert routes["objectstorage"]["excluded"]
+    with pytest.raises(su.SyncError, match="@teapot answers 418 without a service.*excluded_routes"):
+        build_with_caddy("@teapot {\n    path /tea\n}\nhandle @teapot {\n    respond 418\n}")
+
+
+def test_conditions_are_fine_on_excluded_routes_and_refused_on_rendered_ones():
+    routes = build_with_caddy("@os {\n    method GET\n    path /{$$BUCKET}/*\n}\nhandle @os {\n    reverse_proxy objectstorage:19000\n}")
+    assert routes["os"]["excluded"]
+    with pytest.raises(su.SyncError, match=r"@capture-post needs more than plain paths \(method\)"):
+        build_with_caddy("@capture-post {\n    method POST\n    path /i/*\n}\nhandle @capture-post {\n    reverse_proxy capture:3000\n}")
+    with pytest.raises(su.SyncError, match=r"@capture-bucket needs more than plain paths \(a placeholder in a path\)"):
+        build_with_caddy("@capture-bucket {\n    path /{$$BUCKET}/*\n}\nhandle @capture-bucket {\n    reverse_proxy capture:3000\n}")
 
 
 def test_rules_cover_every_hobby_service_kind_exactly_once():

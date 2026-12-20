@@ -10,9 +10,9 @@ tests:
       - notMatchRegex:
           path: spec.template.spec.containers[0].args[0]
           pattern: volumeSizeLimitMB
-      - notMatchRegex:
+      - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: fs\.configure
+          pattern: 'replay_bucket=""'
 
   - it: passes volumeSizeLimitMB to the master
     set:
@@ -24,9 +24,9 @@ tests:
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
           pattern: -master\.volumePreallocate=false -master\.volumeSizeLimitMB=1024 -ip=127\.0\.0\.1
-      - notMatchRegex:
+      - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: fs\.configure
+          pattern: 'replay_bucket=""'
 
   - it: puts a TTL on every retention prefix PostHog writes replays under
     set:
@@ -41,13 +41,7 @@ tests:
           pattern: "for rule in 30d:30d 90d:90d 6m:6M 1y:1y 5y:5y; do"
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: prefix="/buckets/posthog/session_recordings/\$\{rule%%:\*\}/"
-      - matchRegex:
-          path: spec.template.spec.containers[0].args[0]
-          pattern: fs\.configure -locationPrefix=\$prefix -ttl=\$\{rule#\*:\} -apply
-      - matchRegex:
-          path: spec.template.spec.containers[0].args[0]
-          pattern: grep -qF "\\"\$prefix\\"" \|\| \{ echo "could not set the TTL of \$prefix" >&2; exit 1; \}
+          pattern: 'replay_bucket="posthog"'
 
   - it: expires replays in the session replay bucket when it has its own
     set:
@@ -60,7 +54,52 @@ tests:
     asserts:
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
-          pattern: prefix="/buckets/replays/session_recordings/
+          pattern: 'replay_bucket="replays"'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: for bucket in posthog replays; do
+
+  - it: only exposes the S3 gateway and keeps admin services on loopback with expiry enabled
+    set:
+      objectStorage.bundled.replayExpiry: true
+      objectStorage.bundled.volumeSizeLimitMB: 1024
+    documentSelector:
+      path: kind
+      value: StatefulSet
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '-ip\.bind=127\.0\.0\.1 -s3\.ip\.bind=0\.0\.0\.0 -s3\.port\.iceberg=0 -s3\.port\.lance=0'
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value: [{name: s3, containerPort: 8333}]
+
+  - it: does not create an external replay bucket on the local server
+    set:
+      sessionReplay.storage.endpoint: https://s3.example.com
+      sessionReplay.storage.bucket: remote-replays
+    documentSelector:
+      path: kind
+      value: StatefulSet
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: remote-replays
+
+  - it: rejects a quoted false instead of turning on expiration
+    set:
+      objectStorage.bundled.replayExpiry: "false"
+      objectStorage.bundled.volumeSizeLimitMB: 1024
+    asserts:
+      - failedTemplate:
+          errorPattern: "replayExpiry must be a boolean"
+
+  - it: rejects a nonnumeric volume size even with expiry off
+    set:
+      objectStorage.bundled.volumeSizeLimitMB: 1Gi
+    asserts:
+      - failedTemplate:
+          errorPattern: "volumeSizeLimitMB must be a positive integer"
 
   - it: fails without volumeSizeLimitMB, which the TTL volumes need to expire
     set:

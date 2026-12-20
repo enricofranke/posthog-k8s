@@ -7,15 +7,12 @@ chart data was generated from.
 ## [0.5.0] - Unreleased
 
 ### Added
-- `objectStorage.bundled.replayExpiry`: session replays in the bundled SeaweedFS are deleted when
-  the project's recording retention says so. PostHog writes each recording under
-  `session_recordings/<period>/` and leaves the deletion to S3 lifecycle rules, which SeaweedFS
-  lacks, so replays were kept forever and filled the volume. The SeaweedFS pod now puts a filer TTL
-  on each of PostHog's prefixes (30d, 90d, 6m, 1y, 5y) at start, and exits if one of them does not
-  take. It applies to blobs written from then on; older ones stay until deleted by hand.
-- `objectStorage.bundled.volumeSizeLimitMB` (`-master.volumeSizeLimitMB`), which `replayExpiry`
-  requires: SeaweedFS frees a TTL volume only once its last write has expired, and at the default
-  30000 MB a volume keeps taking replays for months.
+- Opt in to session replay expiry with `objectStorage.bundled.replayExpiry` and set
+  `objectStorage.bundled.volumeSizeLimitMB` (for example, 1024). Bundled SeaweedFS applies
+  the project's retention period to new recordings. Disabling expiry leaves existing objects
+  unchanged. See [storage sizing and rollback](docs/troubleshooting.md#bundled-seaweedfs-volume-fills-up-with-session-replays).
+- When an upgrade adds a separate local replay bucket, SeaweedFS creates it even if the primary
+  bucket already exists. The pod waits for both buckets and verifies the configured TTLs.
 
 ### Changed
 - Upstream PostHog `91bf421c` (2026-12-09), was `95129769` (2026-12-03). No service is added or

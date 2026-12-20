@@ -125,9 +125,39 @@ tests:
           path: spec.template.spec.containers[0].args[0]
           pattern: "\\nPY\\nexec \\./bin/migrate$"
 
-  - it: runs plain bin/migrate when the sessions v3 reset is off
+  - it: adds log_comment to the v3 query_log archive after the sessions v3 reset, before bin/migrate
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: migrate
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'sessions-v3 reset:(.|\n)*\nPY\npython - <<''PY''\n# Runs in the migrate Job right before bin/migrate \(migrations\.queryLogArchiveLogComment\)'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'ALTER TABLE \{DB\}\.\{table\} ADD COLUMN IF NOT EXISTS \{COLUMNS\[table\]\}'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "\\nPY\\nexec \\./bin/migrate$"
+
+  - it: keeps the query_log archive step when the sessions v3 reset is off
     set:
       migrations.sessionsV3Reset: false
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: migrate
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: "^python - <<'PY'\\n# Runs in the migrate Job right before bin/migrate \\(migrations\\.queryLogArchiveLogComment\\)"
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'sessions-v3 reset:'
+
+  - it: runs plain bin/migrate when both ClickHouse repairs are off
+    set:
+      migrations.sessionsV3Reset: false
+      migrations.queryLogArchiveLogComment: false
     documentSelector:
       path: metadata.labels["app.kubernetes.io/component"]
       value: migrate

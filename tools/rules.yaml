@@ -41,10 +41,15 @@ extra_images:
 excluded:
   db: bundled PostgreSQL is rendered from the chart's own template (or an external database is used)
   proxy: replaced by the chart's router (Caddy) which has an ingest listener and an app listener
-  objectstorage: legacy MinIO used only by the hobby storage migration; S3-compatible storage is configured instead
-  seaweedfs: replaced by S3-compatible object storage (external or bundled SeaweedFS from the chart's own template)
+  objectstorage: upstream's SeaweedFS (S3 API on :19000); replaced by S3-compatible object storage (external or bundled SeaweedFS from the chart's own template)
+  seaweedfs: upstream's object storage service before it was renamed objectstorage; kept so older upstream commits still sync
   temporal-admin-tools: interactive debugging container, not a workload
   temporal-ui: optional UI, not part of the chart
+
+# Caddy handles of upstream's proxy that answer with a fixed status instead of proxying, by matcher
+# name, with the reason the router leaves them out.
+excluded_routes:
+  objectstorage: upstream answers 403 on the bucket paths it does not proxy to its object storage; the router does not expose object storage, so those paths reach web like any other
 
 # Services rendered as StatefulSets with a volume claim.
 stateful:
@@ -405,6 +410,8 @@ env_values:
   AWS_SECRET_ACCESS_KEY: {secret: OBJECT_STORAGE_SECRET_ACCESS_KEY}
   # Session replay blob storage (may be a separate bucket).
   SESSION_RECORDING_V2_S3_ENDPOINT: {tpl: '{{ .Values.sessionReplay.storage.endpoint | default (include "posthog.objectStorageEndpoint" $) }}'}
+  # Upstream sets the bucket as a literal (posthog) on the services that write replays.
+  SESSION_RECORDING_V2_S3_BUCKET: {tpl: '{{ .Values.sessionReplay.storage.bucket | default .Values.objectStorage.bucket }}'}
   SESSION_RECORDING_V2_S3_ACCESS_KEY_ID: {secret: SESSION_RECORDING_ACCESS_KEY_ID}
   SESSION_RECORDING_V2_S3_SECRET_ACCESS_KEY: {secret: SESSION_RECORDING_SECRET_ACCESS_KEY}
   # Livestream / capture-logs secrets that upstream leaves as placeholders or reuses SECRET_KEY for.
@@ -433,6 +440,10 @@ env_companions:
   SESSION_RECORDING_V2_S3_ENDPOINT:
     - {name: SESSION_RECORDING_V2_S3_BUCKET, value: '{{ .Values.sessionReplay.storage.bucket | default .Values.objectStorage.bucket }}', tpl: true}
     - {name: SESSION_RECORDING_V2_S3_REGION, value: '{{ .Values.sessionReplay.storage.region | default .Values.objectStorage.region }}', tpl: true}
+    # Upstream gives temporal-django-worker the replay endpoint without keys; PostHog then falls
+    # back to the AWS default credential chain, which the chart does not set up there.
+    - {name: SESSION_RECORDING_V2_S3_ACCESS_KEY_ID, secret: SESSION_RECORDING_ACCESS_KEY_ID}
+    - {name: SESSION_RECORDING_V2_S3_SECRET_ACCESS_KEY, secret: SESSION_RECORDING_SECRET_ACCESS_KEY}
   OBJECT_STORAGE_ENDPOINT:
     - {name: OBJECT_STORAGE_BUCKET, value: '{{ .Values.objectStorage.bucket }}', tpl: true}
     - {name: OBJECT_STORAGE_REGION, value: '{{ .Values.objectStorage.region }}', tpl: true}

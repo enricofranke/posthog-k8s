@@ -4,6 +4,54 @@ All notable changes to the chart. The format follows [Keep a Changelog](https://
 versions follow [SemVer](https://semver.org/). `appVersion` is the upstream PostHog commit the
 chart data was generated from.
 
+## [0.5.0] - Unreleased
+
+### Added
+- Opt in to session replay expiry with `objectStorage.bundled.replayExpiry` and set
+  `objectStorage.bundled.volumeSizeLimitMB` (for example, 1024). Bundled SeaweedFS applies
+  the project's retention period to new recordings. Disabling expiry leaves existing objects
+  unchanged. See [storage sizing and rollback](docs/troubleshooting.md#bundled-seaweedfs-volume-fills-up-with-session-replays).
+- When an upgrade adds a separate local replay bucket, SeaweedFS creates it even if the primary
+  bucket already exists. The pod waits for both buckets and verifies the configured TTLs.
+
+### Changed
+- Upstream PostHog `91bf421c` (2026-12-09), was `95129769` (2026-12-03). No service is added or
+  removed; web, worker, temporal-django-worker and plugins get upstream's internal capture and
+  feature-flags URLs (`CAPTURE_INTERNAL_URL`, `CAPTURE_AI_INTERNAL_URL`,
+  `CAPTURE_REPLAY_INTERNAL_URL`, `FEATURE_FLAGS_SERVICE_URL`), pointing at the chart's Services.
+- tools/sync_upstream.py reads upstream's Caddyfile with balanced braces: upstream's object storage
+  routes now use placeholders (`/{$OBJECT_STORAGE_PUBLIC_BUCKET}/*`), CEL expressions and a
+  `respond 403` handle, which the generator stopped on (`caddy handle @objectstorage without
+  reverse_proxy`). A handle that answers with a fixed status needs an entry in the new
+  `excluded_routes` rule, and a route the router renders may only match on paths: anything else
+  is reported instead of being dropped silently. The object storage routes stay out of the router,
+  as before.
+- `SESSION_RECORDING_V2_S3_BUCKET` follows `sessionReplay.storage.bucket` (default
+  `objectStorage.bucket`) on every service: upstream now sets it as a literal `posthog`.
+- temporal-django-worker gets the session replay endpoint from upstream, and the chart adds the
+  replay keys next to it (`SESSION_RECORDING_V2_S3_ACCESS_KEY_ID`/`_SECRET_ACCESS_KEY`): without
+  them PostHog falls back to the AWS default credential chain, which is empty there.
+- `kafka-init` no longer creates `events_plugin_ingestion_async`, which upstream dropped from its
+  topic list.
+- `authProxy.image` is empty until the overlay for this PostHog commit is published, then pinned.
+
+### Fixed
+- Bundled SeaweedFS: only the S3 gateway listens on the pod network. The master, volume server and
+  filer (HTTP and gRPC, none authenticated) bind to loopback, as in upstream's compose, and the
+  Iceberg and Lance catalogs are off. The image moves to 4.54: upstream pins 4.49 or later because
+  earlier releases accept identity changes over the S3 gRPC port from any client. Existing data is
+  read as is (checked 4.29 → 4.54 on the same volume).
+- Upgrades from an install whose ClickHouse migration `0273` built the v3 query_log archive (seen
+  on a chart 0.2.x install) stopped the migrate Job at `0378_hobby_query_log_archive_v3_one_layer`
+  with `THERE_IS_NO_COLUMN` for `log_comment`, and web crash-looped on the pending ClickHouse
+  migrations. 0378 keeps the existing `sharded_query_log_archive_v3` and
+  `writable_query_log_archive_v3` and creates a view that writes `log_comment`, which migration
+  `0391` only adds later. `migrations.queryLogArchiveLogComment` (default on) adds the column to
+  those two tables before `bin/migrate`, as 0391 does (log line `query-log-archive log_comment:`).
+  On 0.4.0, run the two `ALTER TABLE ... ADD COLUMN IF NOT EXISTS log_comment ...` statements of
+  `charts/posthog/files/migrate/query_log_archive_log_comment.py` by hand, then delete the failed
+  migrate Job so the next sync creates it again.
+
 ## [0.4.0] - 2026-12-03
 
 ### Changed

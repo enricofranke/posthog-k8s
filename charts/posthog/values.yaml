@@ -232,13 +232,23 @@ objectStorage:
     image:
       repository: chrislusf/seaweedfs
       # -- Tag and digest (the multi-arch index). Override both together; a tag without a digest follows the tag.
-      tag: 4.29@sha256:d47c7ee99fcb951351d7194915f4e3a5ea604a8e8871183d713907dec4fb9bf5
+      tag: 4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15
     persistence:
       size: 50Gi
       storageClass: ""
     resources:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {memory: 1Gi}
+    # -- Apply a SeaweedFS TTL to new session_recordings/<period>/ objects (30d, 90d, 6m, 1y, 5y).
+    # Requires volumeSizeLimitMB. Switching off disables the chart's rules for future writes only.
+    # Existing objects keep their original TTL. See docs/troubleshooting.md for manual rules.
+    replayExpiry: false
+    # -- Volume size (MB) at which the master stops writing to a volume; empty keeps SeaweedFS's 30000.
+    # SeaweedFS frees a TTL volume whole, once its last write has expired: at the default size a volume
+    # keeps taking replays for months and replayExpiry frees nothing. 1024 seals one every few days at
+    # 2 GB of replays a day. The server holds at most 1000 volumes (-volume.max), so this also caps
+    # its capacity (1024: about 1 TB).
+    volumeSizeLimitMB: ""
 
 # Session replay blob storage. Defaults to objectStorage; set for a separate bucket/credentials.
 # With objectStorage.auth `serviceAccount` it uses the ServiceAccount too, unless keys are set here.
@@ -371,7 +381,7 @@ authProxy:
   # repository:<make overlay-tag>@sha256:...; empty while no image is published for this
   # appVersion, and rendering then fails with `enabled: true`. Set it to your own build
   # (`make overlay-build`) to use one; a tag without a digest follows the tag.
-  image: ghcr.io/enricofranke/posthog-k8s/posthog-web:951297698f4a80ed6960c6c6086918093680158b-8192b31b223e@sha256:e6e5f367d0b72d97d3e64099b38f321ad6349f5971c4a3b293539d4af5bcb769
+  image: ""
   # -- Header with the proxy's name for the user. Only the display name of a newly created account;
   # it never selects or changes one.
   userHeader: X-Forwarded-User
@@ -455,6 +465,11 @@ migrations:
   # records reset, so the migrations recreate them; a v3 table that holds rows stops the Job with the
   # manual steps instead.
   sessionsV3Reset: true
+  # -- Before `bin/migrate`, add `log_comment` to the v3 query_log archive tables when an earlier
+  # migration 0273 built them without it (seen on an install made with chart 0.2.x). ClickHouse
+  # migration 0378 keeps those tables and creates a view that writes the column, which 0391 only adds
+  # later, so the upgrade would stop at 0378 with THERE_IS_NO_COLUMN.
+  queryLogArchiveLogComment: true
   # -- Resources of the wait-for-migrations init container in web and the workers. It runs
   # `manage.py migrate --check`, which loads the whole migration graph; since upstream's move to
   # Django 6.1 (2026-10) that no longer fits in 1Gi.

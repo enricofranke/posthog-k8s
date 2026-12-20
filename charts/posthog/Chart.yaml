@@ -5,8 +5,8 @@ description: >-
   docker-compose at a pinned upstream commit. Includes session replay, error tracking, logs,
   feature flags and the full ingestion pipeline. Not affiliated with PostHog Inc.
 type: application
-version: 0.4.0
-appVersion: "951297698f4a80ed6960c6c6086918093680158b"
+version: 0.5.0
+appVersion: "91bf421c3992a75773e7b2a5194978f76b57fa22"
 kubeVersion: ">=1.30.0-0"
 home: https://github.com/enricofranke/posthog-k8s
 sources:

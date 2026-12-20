@@ -1,9 +1,32 @@
-{{- /* Bundled SeaweedFS (S3 API) for evaluation. Mirrors upstream's hobby `seaweedfs` service. */ -}}
+{{- /* Bundled SeaweedFS (S3 API) for evaluation. Mirrors upstream's hobby `objectstorage` service. */ -}}
 {{- $os := .Values.objectStorage }}
 {{- if and $os.bundled.enabled (not $os.endpoint) }}
 {{- $name := include "posthog.serviceName" (list . "seaweedfs") }}
 {{- $buckets := list $os.bucket }}
-{{- with .Values.sessionReplay.storage.bucket }}{{ if ne . $os.bucket }}{{ $buckets = append $buckets . }}{{ end }}{{ end }}
+{{- $replay := .Values.sessionReplay.storage }}
+{{- $replayBucket := $replay.bucket | default $os.bucket }}
+{{- if and (not $replay.endpoint) (ne $replayBucket $os.bucket) }}
+{{- $buckets = append $buckets $replayBucket }}
+{{- end }}
+{{- range $buckets }}
+{{- if not (regexMatch "^[a-zA-Z0-9][a-zA-Z0-9._-]*$" (toString .)) }}
+{{- fail "invalid bundled SeaweedFS bucket name" }}
+{{- end }}
+{{- end }}
+{{- if not (kindIs "bool" $os.bundled.replayExpiry) }}
+{{- fail "objectStorage.bundled.replayExpiry must be a boolean" }}
+{{- end }}
+{{- if and (ne (toString $os.bundled.volumeSizeLimitMB) "") (not (regexMatch "^[1-9][0-9]*$" (toString $os.bundled.volumeSizeLimitMB))) }}
+{{- fail "objectStorage.bundled.volumeSizeLimitMB must be a positive integer in MB" }}
+{{- end }}
+{{- if $os.bundled.replayExpiry }}
+{{- if .Values.sessionReplay.storage.endpoint }}
+{{- fail "objectStorage.bundled.replayExpiry: session replays go to sessionReplay.storage.endpoint, not to the bundled SeaweedFS; expire them with that store's lifecycle rules" }}
+{{- end }}
+{{- if lt (int $os.bundled.volumeSizeLimitMB) 1 }}
+{{- fail "objectStorage.bundled.replayExpiry needs objectStorage.bundled.volumeSizeLimitMB (e.g. 1024): SeaweedFS frees a TTL volume only once its last write has expired, and a volume of the default size keeps taking writes for months" }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -43,24 +66,28 @@ spec:
           command: ["/bin/sh", "-ec"]
           args:
             - |
-              /usr/bin/weed server -s3 -s3.port=8333 -master.port=9333 -dir=/data -volume.max=1000 -master.volumePreallocate=false -ip=127.0.0.1 -ip.bind=0.0.0.0 &
+              rm -f /tmp/ready
+              # Only the S3 gateway listens on the pod network: the master, volume server and filer
+              # have no authentication on their HTTP and gRPC ports (upstream binds them to loopback
+              # too). The Iceberg and Lance catalogs are off, as upstream: PostHog uses neither.
+              /usr/bin/weed server -s3 -s3.port=8333 -master.port=9333 -dir=/data -volume.max=1000 -master.volumePreallocate=false {{- with $os.bundled.volumeSizeLimitMB }} -master.volumeSizeLimitMB={{ int . }}{{ end }} -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.ip.bind=0.0.0.0 -s3.port.iceberg=0 -s3.port.lance=0 &
               WEED_PID=$!
-              # weed shell exits 0 even when the filer is not up yet, so verify the buckets exist
-              # (mirrors upstream's readiness loop) before reporting ready.
-              until echo "s3.bucket.list" | /usr/bin/weed shell -master=127.0.0.1:9333 2>/dev/null | grep -q "{{ index $buckets 0 }}"; do
-                {{- range $buckets }}
-                echo "s3.bucket.create -name {{ . }}" | /usr/bin/weed shell -master=127.0.0.1:9333 >/dev/null 2>&1 || true
-                {{- end }}
-                sleep 3
+              weed_shell() { /usr/bin/weed shell -master=127.0.0.1:9333 2>/dev/null; }
+              # An upgrade can add a replay bucket to an existing data volume.
+              # Check each exact name, even if the primary bucket already exists.
+              for bucket in {{ join " " $buckets }}; do
+                until echo s3.bucket.list | weed_shell | awk -v bucket="$bucket" '$1 == bucket { found=1 } END { exit !found }'; do
+                  echo "s3.bucket.create -name $bucket" | weed_shell >/dev/null || true
+                  sleep 3
+                done
               done
-              echo "buckets ready:"; echo "s3.bucket.list" | /usr/bin/weed shell -master=127.0.0.1:9333 2>/dev/null
+              replay_bucket={{ ternary $replayBucket "" $os.bundled.replayExpiry | quote }}
+              {{- .Files.Get "files/seaweedfs/replay-expiry.sh" | trim | nindent 14 }}
               touch /tmp/ready
               wait $WEED_PID
           ports:
             - name: s3
               containerPort: 8333
-            - name: master
-              containerPort: 9333
           readinessProbe:
             exec:
               command: [test, -f, /tmp/ready]

@@ -143,6 +143,39 @@ that step). A generator test keeps it in sync with upstream.
 `cymbal-resolution` logs for `NoSuchBucket`; the bundled SeaweedFS waits for the bucket before
 reporting ready, external S3 must have it created.
 
+## Bundled SeaweedFS volume fills up with session replays
+
+PostHog puts each recording under `session_recordings/<retention period>/`. The bundled store
+keeps replays indefinitely by default. To expire **new writes** according to the project's
+retention period, set both values and upgrade the chart.
+
+```yaml
+objectStorage:
+  bundled:
+    replayExpiry: true
+    volumeSizeLimitMB: 1024
+```
+
+Check the project's retention period first. At 2 GB/day even 30 days of replays exceeds the
+default 50 GiB claim. SeaweedFS reclaims a whole volume after its **last** write expires. Smaller
+volumes fill sooner, but the limit of 1000 volumes still applies across all buckets. Enabling
+expiry will not free a full disk or change old recordings. Increase the claim or review and
+remove obsolete objects separately. Use the provider's lifecycle rules for an external bucket.
+
+Check the five filer rules and the TTLs on volumes with these commands.
+
+```bash
+kubectl -n posthog exec sts/posthog-seaweedfs -- sh -c 'echo fs.configure | weed shell -master=127.0.0.1:9333'
+kubectl -n posthog exec sts/posthog-seaweedfs -- sh -c 'echo volume.list | weed shell -master=127.0.0.1:9333'
+```
+
+The `6m` prefix uses `6M` (months). The chart records which TTLs it sets on the data volume.
+Setting `replayExpiry: false` or switching buckets resets those TTLs to `0m` for future writes
+in the old bucket. Existing blobs keep their TTL. Matching manual rules stay in place. If a
+prefix already has a different TTL, startup stops. Resolve the conflicting rule or disable
+chart-managed expiry. Before rolling back to a version without this feature, disable expiry
+and wait for the SeaweedFS pod to become ready so it can reset its rules.
+
 ## Where to look
 
 ```bash

@@ -33,7 +33,7 @@ chart data was generated from.
   them PostHog falls back to the AWS default credential chain, which is empty there.
 - `kafka-init` no longer creates `events_plugin_ingestion_async`, which upstream dropped from its
   topic list.
-- `authProxy.image` is empty until the overlay for this PostHog commit is published, then pinned.
+- `authProxy.image` pins the signed web overlay for PostHog `91bf421c` on AMD64 and ARM64.
 
 ### Fixed
 - Bundled SeaweedFS: only the S3 gateway listens on the pod network. The master, volume server and

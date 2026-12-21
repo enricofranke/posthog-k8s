@@ -4,7 +4,7 @@ All notable changes to the chart. The format follows [Keep a Changelog](https://
 versions follow [SemVer](https://semver.org/). `appVersion` is the upstream PostHog commit the
 chart data was generated from.
 
-## [0.5.0] - Unreleased
+## [0.5.0] - 2026-12-21
 
 ### Added
 - Opt in to session replay expiry with `objectStorage.bundled.replayExpiry` and set

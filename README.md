@@ -158,12 +158,15 @@ export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 ```
 
 **1.2 Install the chart.** On a 16 GB machine start from the values CI uses. They contain fixed,
-public test secrets, so use them on your laptop only:
+public test secrets, so use them on your laptop only. This example uses normal login and skips
+video rendering because CI loads its own web image and Chromium seccomp profile into the cluster.
+For Replay Vision and video exports, follow the [rasterizer setup](docs/rasterizer.md).
 
 ```bash
 helm install posthog oci://ghcr.io/enricofranke/charts/posthog \
   --namespace posthog --create-namespace \
-  -f https://raw.githubusercontent.com/enricofranke/posthog-k8s/main/charts/posthog/ci/kind-values.yaml
+  --version 0.5.0 --set authProxy.enabled=false --set rasterizer.enabled=false \
+  -f https://raw.githubusercontent.com/enricofranke/posthog-k8s/v0.5.0/charts/posthog/ci/kind-values.yaml
 ```
 
 With more memory, take the defaults and let the chart generate the secrets:
@@ -318,7 +321,7 @@ the same cluster send to `http://posthog-router.posthog.svc:8081` directly.
 
 ```bash
 helm install posthog oci://ghcr.io/enricofranke/charts/posthog \
-  --namespace posthog --version 0.2.1 -f values.yaml
+  --namespace posthog --version 0.5.0 -f values.yaml
 ```
 
 With **Argo CD**, use the Application from [docs/argocd.md](docs/argocd.md), with
@@ -364,6 +367,12 @@ drill, a ClickHouse backup job, bucket versioning, alerts, 2FA for admins.
 
    With Argo CD, bump `targetRevision`.
 
+> [!NOTE]
+> **0.4.x → 0.5.0** updates PostHog to `91bf421c` and bundled SeaweedFS to 4.54.
+> Session replay expiry is opt-in. It applies to new recordings only. Check
+> [storage sizing and rollback](docs/troubleshooting.md#bundled-seaweedfs-volume-fills-up-with-session-replays)
+> before enabling it. See the [0.5.0 changelog](CHANGELOG.md#050---2026-12-21) for details.
+
 > [!WARNING]
 > **0.3.x → 0.4.0** moves PostHog from `4ba4b09d` (2026-11-03) to `95129769` (2026-12-03). Check the
 > [0.4.0 upgrade notes](CHANGELOG.md#040---2026-12-03) first:
@@ -375,7 +384,7 @@ drill, a ClickHouse backup job, bucket versioning, alerts, 2FA for admins.
 > - 15 more pods (PersonHog, etcd, split ingestion), about 2.3 GiB more memory requests.
 > - ClickHouse migration `0378` stops with `THERE_IS_NO_COLUMN` (`log_comment`) on installs whose
 >   v3 query_log archive predates it. Chart 0.5.0 adds the column before running migrations
->   (`migrations.queryLogArchiveLogComment`); on 0.4.0, see the [changelog](CHANGELOG.md#050---unreleased).
+>   (`migrations.queryLogArchiveLogComment`); on 0.4.0, see the [changelog](CHANGELOG.md#050---2026-12-21).
 
 > [!WARNING]
 > **0.1.x → 0.2.0** moves PostHog from `18b824b7` (2026-09-11) to `4ba4b09d` (2026-11-03). Before
